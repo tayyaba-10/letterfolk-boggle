@@ -19,8 +19,8 @@ The expanded offline dictionary is an American English list of lowercase alphabe
 Friends do **not** need to download the project or have GitHub accounts to play. Publishing it as a website is the easiest option:
 
 1. Create a GitHub repository and upload/push the contents of this folder to its `main` branch.
-2. In the repository, open **Settings → Pages** and choose **GitHub Actions** as the build and deployment source.
-3. The included `.github/workflows/pages.yml` publishes the app automatically. After the first successful run, share the Pages URL GitHub provides.
+2. The included `.github/workflows/pages.yml` tries to enable Pages and publish the app automatically. If GitHub blocks that step, open **Settings → Pages**, choose **GitHub Actions** as the build and deployment source, then rerun the workflow from **Actions**.
+3. After the first successful run, share the Pages URL GitHub provides.
 4. To enable friend rooms, follow the Firebase steps below and add the published `username.github.io` domain under **Firebase Authentication → Settings → Authorized domains**.
 
 Players can open the shared link in their phone browser and choose **Add to Home Screen**. They do not need to clone the repository. GitHub Pages only hosts the app; Firebase provides the real-time rooms.
