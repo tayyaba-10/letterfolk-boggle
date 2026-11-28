@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f6f4ee" />
+    <meta name="description" content="A cozy, competitive word hunt. Play Boggle solo or invite friends." />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Letterfolk" />
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+    <title>Letterfolk — Word Hunt</title>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="Letterfolk home">
+          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <span>letterfolk<span class="brand-dot">.</span></span>
+        </a>
+        <div class="topbar-right">
+          <div class="coin-pill" aria-label="Coins">
+            <span class="coin-icon" aria-hidden="true">✦</span>
+            <span id="coin-count">15</span>
+          </div>
+          <button id="profile-button" class="profile-button" aria-label="Player profile">
+            <span id="profile-initials">P</span>
+          </button>
+        </div>
+      </header>
+
+      <main>
+        <section id="home-screen" class="home-screen">
+          <div class="welcome-copy">
+            <p class="eyebrow"><span class="eyebrow-line"></span> A LITTLE WORD MAGIC</p>
+            <h1>Find your<br /><span>word of the day.</span></h1>
+            <p class="welcome-subtitle">A fresh board, a ticking clock, and all the words hiding in between.</p>
+          </div>
+
+          <div class="home-grid">
+            <section class="setup-card" aria-labelledby="play-heading">
+              <div class="card-topline">
+                <div>
+                  <p class="eyebrow muted">YOUR NEXT ROUND</p>
+                  <h2 id="play-heading">How would you like to play?</h2>
+                </div>
+                <span class="round-doodle" aria-hidden="true">✳</span>
+              </div>
+              <div class="mode-options" role="group" aria-label="Choose a game mode">
+                <button class="mode-option active" data-mode="solo" aria-pressed="true">
+                  <span class="mode-icon solo-icon" aria-hidden="true">♟</span>
+                  <span class="mode-copy"><strong>Me vs. brain</strong><small>Play your clever rival</small></span>
+                  <span class="mode-check" aria-hidden="true">✓</span>
+                </button>
+                <button class="mode-option" data-mode="friends" aria-pressed="false">
+                  <span class="mode-icon friends-icon" aria-hidden="true">♧</span>
+                  <span class="mode-copy"><strong>With friends</strong><small>Make a room &amp; share the code</small></span>
+                  <span class="mode-check" aria-hidden="true">✓</span>
+                </button>
+              </div>
+              <div id="solo-options" class="solo-options">
+                <div class="level-summary">
+                  <span class="level-badge" id="level-badge">01</span>
+                  <span><strong id="level-title">Curious beginner</strong><small id="level-progress">Level 1 · warming up</small></span>
+                  <span class="level-stars" aria-hidden="true">✳ ✳ ✳</span>
+                </div>
+              </div>
+              <div id="friends-options" class="friends-options hidden">
+                <label class="sr-only" for="player-name">Your name</label>
+                <input id="player-name" class="text-input" maxlength="16" placeholder="Your name" autocomplete="nickname" />
+                <div class="room-actions">
+                  <button id="create-room-button" class="button button-outline">Create a room</button>
+                  <span class="or-label">or</span>
+                  <input id="room-code-input" class="text-input room-code-input" maxlength="6" placeholder="ROOM CODE" aria-label="Room code" autocomplete="off" />
+                  <button id="join-room-button" class="button button-outline join-button">Join</button>
+                </div>
+                <p id="online-status" class="online-status" role="status">Invite friends to play together. Rooms need the free Firebase setup in README.</p>
+                <button id="copy-invite-button" class="text-button copy-invite-button hidden">Copy invite link <span aria-hidden="true">↗</span></button>
+              </div>
+              <button id="start-button" class="button button-primary">
+                <span>Start a round</span><span aria-hidden="true">↗</span>
+              </button>
+              <p class="setup-footnote"><span aria-hidden="true">◷</span> 2 minutes · 4 × 4 letter grid · no downloads needed</p>
+              <p id="dictionary-status" class="setup-footnote dictionary-status" role="status">Loading the expanded offline dictionary…</p>
+            </section>
+
+            <aside class="side-column">
+              <section class="streak-card">
+                <div class="streak-top"><span class="streak-sparkle" aria-hidden="true">✦</span><span class="eyebrow">YOUR LITTLE STREAK</span></div>
+                <p class="streak-number"><span id="streak-count">0</span> <small>days</small></p>
+                <p class="streak-caption">A few good words a day<br />go a long way.</p>
+                <div class="streak-dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+              </section>
+              <section class="tip-card">
+                <span class="tip-icon" aria-hidden="true">✎</span>
+                <p class="eyebrow muted">A QUICK TIP</p>
+                <p>Words can bend in any direction — just don't use the same tile twice.</p>
+              </section>
+            </aside>
+          </div>
+          <footer class="home-footer">
+            <span>Made for curious minds.</span>
+            <button id="how-to-button" class="text-button">How to play <span aria-hidden="true">↗</span></button>
+          </footer>
+        </section>
+
+        <section id="game-screen" class="game-screen hidden" aria-label="Boggle game">
+          <div class="game-header">
+            <button id="leave-game-button" class="back-button"><span aria-hidden="true">←</span> <span>Back</span></button>
+            <div class="game-context"><span class="live-dot"></span><span id="game-mode-label">SOLO ROUND</span></div>
+            <span id="game-level-label" class="game-level-label">LEVEL 01</span>
+          </div>
+          <div id="room-banner" class="room-banner hidden"></div>
+          <div class="play-layout">
+            <section class="board-column">
+              <div class="game-title-row">
+                <div><p class="eyebrow muted">YOUR LETTERS, YOUR LUCK</p><h2>Find the hidden words.</h2></div>
+                <div class="timer-wrap" aria-label="Time remaining">
+                  <svg class="timer-ring" viewBox="0 0 52 52" aria-hidden="true"><circle class="timer-track" cx="26" cy="26" r="22"></circle><circle id="timer-progress" class="timer-progress" cx="26" cy="26" r="22"></circle></svg>
+                  <span id="timer-text">2:00</span>
+                </div>
+              </div>
+              <div class="score-strip">
+                <div><span class="score-label">YOUR SCORE</span><strong id="player-score">0</strong></div>
+                <div class="current-word-wrap"><span class="score-label">YOUR WORD</span><strong id="current-word" aria-live="polite">—</strong></div>
+                <div id="opponent-score-wrap"><span class="score-label" id="opponent-label">BRAIN</span><strong id="opponent-score">0</strong></div>
+              </div>
+              <div id="board" class="board" role="grid" aria-label="Letter grid"></div>
+              <p class="board-hint">
+                <span class="drag-help">✳ Drag through connected neighbors; no tile twice</span>
+                <span class="bonus-legend"><b class="legend-double">2×</b> double · <b class="legend-triple">3×</b> triple · <b class="legend-star">✦</b> +3 points</span>
+              </p>
+              <div class="booster-heading"><span>POWER-UPS</span><span>one use each · 1 coin</span></div>
+              <div class="boosters" id="boosters">
+                <button class="booster" data-booster="spin"><span class="booster-symbol spin-symbol">↻</span><span class="booster-name">Spin</span><span class="booster-desc">Mix it up</span><span class="booster-tag">1 ✦</span></button>
+                <button class="booster" data-booster="freezer"><span class="booster-symbol freezer-symbol">❄</span><span class="booster-name">Freezer</span><span class="booster-desc">+1 minute</span><span class="booster-tag">1 ✦</span></button>
+                <button class="booster" data-booster="inspiration"><span class="booster-symbol inspiration-symbol">✧</span><span class="booster-name">Inspiration</span><span class="booster-desc">Big words</span><span class="booster-tag">1 ✦</span></button>
+                <button class="booster" data-booster="blaze"><span class="booster-symbol blaze-symbol">♨</span><span class="booster-name">Blaze</span><span class="booster-desc">Double for 15s</span><span class="booster-tag">1 ✦</span></button>
+                <button class="booster" data-booster="spiral"><span class="booster-symbol spiral-symbol">◎</span><span class="booster-name">Spiral</span><span class="booster-desc">Peek for 5s</span><span class="booster-tag">1 ✦</span></button>
+              </div>
+            </section>
+            <aside class="round-sidebar">
+              <section class="found-card">
+                <div class="found-header"><div><p class="eyebrow muted">WORD COLLECTION</p><h3>Your finds <span id="word-count">(0)</span></h3></div><span class="book-icon" aria-hidden="true">▤</span></div>
+                <div id="found-words" class="found-words"><span class="empty-words">Your lovely words<br />will show up here.</span></div>
+                <div class="points-note"><span>✦</span> Longer words and bonus tiles score more</div>
+              </section>
+              <section id="hint-card" class="hint-card hidden" aria-live="polite"></section>
+              <section id="friend-list-card" class="friend-list-card hidden"><p class="eyebrow muted">PLAYING TOGETHER</p><div id="friend-list"></div></section>
+              <button id="end-round-button" class="end-round-button">Finish round early <span aria-hidden="true">→</span></button>
+            </aside>
+          </div>
+        </section>
+
+        <section id="results-screen" class="results-screen hidden">
+          <div class="results-heading">
+            <p class="eyebrow"><span class="eyebrow-line"></span> ROUND COMPLETE</p>
+            <h1 id="result-title">Lovely word work.</h1>
+            <p id="result-subtitle" class="welcome-subtitle"></p>
+          </div>
+          <div class="results-grid">
+            <section class="result-score-card"><span class="result-score-icon" aria-hidden="true">✳</span><p class="eyebrow muted">YOUR FINAL SCORE</p><strong id="final-score">0</strong><div class="result-meta"><span id="result-word-count">0 words found</span><span id="result-coins">+0 ✦</span></div><div id="result-opponent" class="result-opponent"></div></section>
+            <section class="all-words-card">
+              <div class="all-words-header"><div><p class="eyebrow muted">THE WHOLE BOARD</p><h2>All the words you could find</h2></div><span id="possible-word-count" class="possible-count">0 words</span></div>
+              <p class="all-words-note">Words in the dictionary that can be traced through neighboring tiles.</p>
+              <div id="all-words-list" class="all-words-list"></div>
+            </section>
+          </div>
+          <div class="results-actions"><button id="play-again-button" class="button button-primary">Play another round <span aria-hidden="true">↗</span></button><button id="home-button" class="button button-outline">Back home</button></div>
+        </section>
+      </main>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <dialog id="how-to-dialog" class="how-to-dialog">
+      <button id="close-how-to" class="dialog-close" aria-label="Close">×</button>
+      <p class="eyebrow muted">A FEW SIMPLE THINGS</p><h2>How to play</h2>
+      <p>Find as many words as you can before the clock runs out. Trace letters that touch side-to-side or corner-to-corner; each tile can only be used once in a word.</p>
+      <p>Words need at least 3 letters. Longer words earn more points. When time is up, see what you missed and compare your score with your clever brainy rival.</p>
+      <p>Gold 2× and coral 3× tiles multiply a word’s score when used; the violet star tile adds 3 points. If a word crosses both multiplier tiles, only the highest multiplier applies.</p>
+      <p>Use your coins for five one-time power-ups. Earn up to 15 coins after each round, and keep up to 15 in your pocket.</p>
+      <button id="dialog-ok" class="button button-primary">Got it!</button>
+    </dialog>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
