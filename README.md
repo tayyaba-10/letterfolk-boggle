@@ -1,6 +1,6 @@
 # Letterfolk — Word Hunt
 
-A phone-friendly Boggle-style web app. Solo play works offline; the app can be installed from a browser, and friends can join shared rooms after the free Firebase setup below.
+A phone-friendly Boggle-style web app. Solo play works offline; the app can be installed from a browser, and friends can join shared rooms after the free Firebase setup below. Bright animated letter tiles, music and sound effects, a pause button, free round-entry power-ups, coins, and XP progression make each round more lively.
 
 ## Run locally
 
@@ -42,8 +42,11 @@ The Firebase web config is intended to be public. Never put service-account keys
 - Trace at least three neighboring letters in any direction; diagonals count, each next tile must touch the previous tile, and a tile can only appear once per word.
 - Gold 2× and coral 3× cells multiply the word score when used; the violet star adds 3 points. If one word touches both multiplier types, only the higher multiplier applies.
 - The game uses a 4 × 4 board and begins with two minutes.
+- Each round costs one coin. Choose one free power-up before a round; extra power-ups cost one coin each. Finished rounds earn at least one coin and up to 15 based on score, with a 15-coin wallet cap. Returning players with a zero balance receive one starter coin, and interrupted rounds refund their entry coin.
+- Earn XP based on performance; every 120 XP advances your level and gradually strengthens the solo rival.
+- Music and tile/word sounds are generated in the browser and can be toggled from the top bar. Solo rounds can be paused; shared rounds keep a common timer.
 - The built-in rival gets more capable as your level rises and adapts to your recent results.
-- Five one-use boosters cost one coin each. Coins are capped at 15; a round can award up to 15.
+- In an online room, the host chooses the free power-up for the room; each player pays their own entry coin.
 - When a round ends, the app lists all words from the bundled dictionary that can be traced on the board.
 
 ## Notes

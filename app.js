@@ -10,6 +10,8 @@ const DICE = [
 ];
 const MAX_COINS = 15;
 const ROUND_SECONDS = 120;
+const XP_PER_LEVEL = 120;
+const COIN_ECONOMY_VERSION = 2;
 const LETTER_POINTS = { 3: 1, 4: 1, 5: 2, 6: 3, 7: 5 };
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -26,8 +28,18 @@ let remainingSeconds = ROUND_SECONDS;
 let timerId = null;
 let blazeUntil = 0;
 let roundDuration = ROUND_SECONDS;
+let roundPaused = false;
+let pausedAt = 0;
 let usedBoosters = new Set();
+let selectedFreeBooster = 'spin';
+let freeBoosterName = null;
+let freeBoosterAvailable = false;
+let roomEntryCharged = false;
 let toastId = null;
+let traceFeedbackId = null;
+let audioContext = null;
+let musicTimerId = null;
+let musicStep = 0;
 let firebase = null;
 let auth = null;
 let db = null;
@@ -46,9 +58,14 @@ let tileBonuses = Array(16).fill(null);
 function loadProfile() {
   try {
     const saved = JSON.parse(localStorage.getItem('letterfolk-profile') || '{}');
+    const savedCoins = Number.isInteger(saved.coins) ? Math.min(MAX_COINS, Math.max(0, saved.coins)) : MAX_COINS;
+    const refundedCoins = saved.entryPending === true ? Math.min(MAX_COINS, savedCoins + 1) : savedCoins;
     return {
-      coins: Number.isInteger(saved.coins) ? Math.min(MAX_COINS, Math.max(0, saved.coins)) : MAX_COINS,
+      coins: saved.coinEconomyVersion === COIN_ECONOMY_VERSION ? refundedCoins : Math.max(1, refundedCoins),
+      coinEconomyVersion: COIN_ECONOMY_VERSION,
+      entryPending: false,
       xp: Number.isFinite(saved.xp) ? Math.max(0, saved.xp) : 0,
+      soundEnabled: typeof saved.soundEnabled === 'boolean' ? saved.soundEnabled : true,
       roundsPlayed: Number.isInteger(saved.roundsPlayed) ? Math.max(0, saved.roundsPlayed) : 0,
       averageScore: Number.isFinite(saved.averageScore) ? Math.max(0, saved.averageScore) : 0,
       wins: Number.isInteger(saved.wins) ? saved.wins : 0,
@@ -60,7 +77,7 @@ function loadProfile() {
     };
   } catch (error) {
     console.error('Could not read the saved player profile.', error);
-    return { coins: MAX_COINS, xp: 0, roundsPlayed: 0, averageScore: 0, wins: 0, losses: 0, name: '', lastPlayed: '', streak: 0, lastResult: '' };
+    return { coins: MAX_COINS, coinEconomyVersion: COIN_ECONOMY_VERSION, entryPending: false, xp: 0, soundEnabled: true, roundsPlayed: 0, averageScore: 0, wins: 0, losses: 0, name: '', lastPlayed: '', streak: 0, lastResult: '' };
   }
 }
 
@@ -75,7 +92,7 @@ function saveProfile() {
 }
 
 function level() {
-  return Math.floor(profile.xp / 120) + 1;
+  return Math.floor(profile.xp / XP_PER_LEVEL) + 1;
 }
 
 function levelName(value) {
@@ -87,14 +104,88 @@ function levelName(value) {
 }
 
 function renderProfile() {
+  const xpInLevel = profile.xp % XP_PER_LEVEL;
+  const xpProgress = (xpInLevel / XP_PER_LEVEL) * 100;
   $('#coin-count').textContent = String(profile.coins);
   $('#level-badge').textContent = String(level()).padStart(2, '0');
   $('#level-title').textContent = levelName(level());
-  $('#level-progress').textContent = `Level ${level()} · ${profile.xp % 120}/120 to next`;
+  $('#level-progress').textContent = `Level ${level()} · ${xpInLevel}/${XP_PER_LEVEL} XP`;
+  $('#level-xp-fill').style.width = `${xpProgress}%`;
+  $('.level-summary .xp-track').setAttribute('aria-valuenow', String(xpInLevel));
   $('#game-level-label').textContent = `LEVEL ${String(level()).padStart(2, '0')}`;
   $('#profile-initials').textContent = (profile.name.trim()[0] || 'P').toUpperCase();
   $('#streak-count').textContent = String(profile.streak);
   $('.streak-number small').textContent = profile.streak === 1 ? 'day' : 'days';
+  $('#sound-label').textContent = profile.soundEnabled ? 'Sound on' : 'Sound off';
+  $('#sound-toggle').setAttribute('aria-pressed', String(profile.soundEnabled));
+  $('#sound-toggle').setAttribute('aria-label', profile.soundEnabled ? 'Turn music and sounds off' : 'Turn music and sounds on');
+}
+
+function getAudioContext() {
+  const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextConstructor) return null;
+  if (!audioContext) audioContext = new AudioContextConstructor();
+  if (audioContext.state === 'suspended') {
+    audioContext.resume().catch((error) => console.error('Could not resume game audio.', error));
+  }
+  return audioContext;
+}
+
+function playTone(frequency, duration = 0.16, volume = 0.035, type = 'sine', delay = 0) {
+  if (!profile.soundEnabled) return;
+  const context = getAudioContext();
+  if (!context) return;
+  const start = context.currentTime + delay;
+  const oscillator = context.createOscillator();
+  const gain = context.createGain();
+  oscillator.type = type;
+  oscillator.frequency.setValueAtTime(frequency, start);
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.exponentialRampToValueAtTime(volume, start + 0.018);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+  oscillator.connect(gain);
+  gain.connect(context.destination);
+  oscillator.start(start);
+  oscillator.stop(start + duration + 0.02);
+}
+
+function playTileSound(step) {
+  const notes = [523.25, 587.33, 659.25, 783.99, 880, 783.99, 659.25, 587.33];
+  playTone(notes[step % notes.length], 0.075, 0.026, 'triangle');
+}
+
+function playCorrectSound() {
+  [523.25, 659.25, 783.99].forEach((frequency, index) => playTone(frequency, 0.22, 0.05, 'sine', index * 0.075));
+}
+
+function playWrongSound() {
+  playTone(220, 0.18, 0.045, 'triangle');
+  playTone(164.81, 0.2, 0.04, 'triangle', 0.11);
+}
+
+function startBackgroundMusic() {
+  if (!profile.soundEnabled || !roundActive || musicTimerId || !getAudioContext()) return;
+  const melody = [392, 493.88, 587.33, 493.88, 440, 523.25, 659.25, 523.25];
+  const bass = [196, 220, 174.61, 196];
+  musicStep = 0;
+  musicTimerId = setInterval(() => {
+    if (!profile.soundEnabled || !roundActive || roundPaused) return;
+    playTone(melody[musicStep % melody.length], 0.42, 0.014, 'sine');
+    if (musicStep % 4 === 0) playTone(bass[(musicStep / 4) % bass.length], 0.62, 0.012, 'triangle');
+    musicStep += 1;
+  }, 560);
+}
+
+function stopBackgroundMusic() {
+  clearInterval(musicTimerId);
+  musicTimerId = null;
+}
+
+function toggleSound() {
+  profile.soundEnabled = !profile.soundEnabled;
+  saveProfile();
+  if (profile.soundEnabled) startBackgroundMusic();
+  else stopBackgroundMusic();
 }
 
 function makeTrie(words) {
@@ -286,6 +377,8 @@ function findBestPath(target) {
 function renderBoard() {
   const grid = $('#board');
   grid.innerHTML = '';
+  $('#trace-path').classList.remove('active');
+  $('#trace-line').setAttribute('points', '');
   board.forEach((letter, index) => {
     const tile = document.createElement('button');
     tile.type = 'button';
@@ -329,8 +422,10 @@ function renderFoundWords() {
 }
 
 function beginSelection(event) {
-  if (!roundActive || event.button > 0) return;
+  if (!roundActive || roundPaused || event.button > 0) return;
   event.preventDefault();
+  clearTimeout(traceFeedbackId);
+  $('#trace-preview').classList.remove('success', 'error');
   selecting = true;
   path = [];
   addTileToPath(Number(event.currentTarget.dataset.index));
@@ -345,13 +440,85 @@ function addTileToPath(index) {
     if (rowGap > 1 || colGap > 1 || (!rowGap && !colGap)) return;
   }
   path.push(index);
+  playTileSound(path.length - 1);
   updateSelection();
 }
 
 function updateSelection() {
-  $$('.tile').forEach((tile) => tile.classList.toggle('selected', path.includes(Number(tile.dataset.index))));
+  $$('.tile').forEach((tile) => {
+    const step = path.indexOf(Number(tile.dataset.index));
+    tile.classList.toggle('selected', step >= 0);
+    if (step >= 0) tile.dataset.step = String(step + 1);
+    else delete tile.dataset.step;
+  });
   const word = path.map((index) => board[index]).join('');
   $('#current-word').textContent = word ? word.toUpperCase() : '—';
+  $('#trace-status').textContent = word ? `${word.length} LETTER${word.length === 1 ? '' : 'S'} · KEEP GOING` : 'DRAG TO SPELL';
+  const letters = $('#trace-letters');
+  letters.replaceChildren();
+  if (path.length) {
+    path.forEach((index) => {
+      const letter = document.createElement('span');
+      letter.className = 'trace-letter';
+      letter.textContent = board[index].toUpperCase();
+      letters.append(letter);
+    });
+  } else {
+    const empty = document.createElement('span');
+    empty.className = 'trace-empty';
+    empty.textContent = 'Your letters will appear here';
+    letters.append(empty);
+  }
+  drawSelectionPath();
+}
+
+function drawSelectionPath() {
+  const boardElement = $('#board');
+  const bounds = boardElement.getBoundingClientRect();
+  $('#trace-path').setAttribute('viewBox', `0 0 ${bounds.width} ${bounds.height}`);
+  const points = path.map((index) => {
+    const tile = $(`.tile[data-index="${index}"]`);
+    const tileBounds = tile.getBoundingClientRect();
+    const x = tileBounds.left - bounds.left + tileBounds.width / 2;
+    const y = tileBounds.top - bounds.top + tileBounds.height / 2;
+    return `${x},${y}`;
+  });
+  $('#trace-line').setAttribute('points', points.join(' '));
+  $('#trace-path').classList.toggle('active', points.length > 1);
+}
+
+function showTraceFeedback(word, message, result, usedPath = []) {
+  clearTimeout(traceFeedbackId);
+  const preview = $('#trace-preview');
+  preview.classList.toggle('success', result === 'success');
+  preview.classList.toggle('error', result === 'error');
+  $('#trace-status').textContent = message;
+  $('#current-word').textContent = word ? word.toUpperCase() : '—';
+  const letters = $('#trace-letters');
+  letters.replaceChildren();
+  const tiles = usedPath.length ? usedPath.map((index) => board[index].toUpperCase()) : [...word.toUpperCase()];
+  tiles.forEach((character) => {
+    const letter = document.createElement('span');
+    letter.className = 'trace-letter';
+    letter.textContent = character;
+    letters.append(letter);
+  });
+  if (!word) {
+    const empty = document.createElement('span');
+    empty.className = 'trace-empty';
+    empty.textContent = 'Your letters will appear here';
+    letters.append(empty);
+  }
+  traceFeedbackId = setTimeout(() => {
+    preview.classList.remove('success', 'error');
+    $('#trace-status').textContent = 'DRAG TO SPELL';
+    $('#current-word').textContent = '—';
+    letters.replaceChildren();
+    const empty = document.createElement('span');
+    empty.className = 'trace-empty';
+    empty.textContent = 'Your letters will appear here';
+    letters.append(empty);
+  }, 1600);
 }
 
 function endSelection() {
@@ -360,8 +527,12 @@ function endSelection() {
   const usedPath = [...path];
   const word = usedPath.map((index) => board[index]).join('');
   path = [];
-  $$('.tile').forEach((tile) => tile.classList.remove('selected'));
-  $('#current-word').textContent = '—';
+  $$('.tile').forEach((tile) => {
+    tile.classList.remove('selected');
+    delete tile.dataset.step;
+  });
+  $('#trace-path').classList.remove('active');
+  $('#trace-line').setAttribute('points', '');
   if (word) submitWord(word, usedPath);
 }
 
@@ -372,14 +543,30 @@ document.addEventListener('pointermove', (event) => {
 });
 document.addEventListener('pointerup', endSelection);
 document.addEventListener('pointercancel', endSelection);
+window.addEventListener('resize', () => {
+  if (selecting) drawSelectionPath();
+});
 
 function submitWord(word, usedPath) {
-  if (word.length < 3) return;
+  if (!roundActive || roundPaused) return;
+  if (word.length < 3) {
+    playWrongSound();
+    showTraceFeedback(word, 'NEED 3+ LETTERS', 'error', usedPath);
+    showToast('Words need at least 3 letters.');
+    flashPathTiles(usedPath, 'feedback-wrong');
+    return;
+  }
   if (!possibleWords.includes(word)) {
+    playWrongSound();
+    showTraceFeedback(word, 'NOT ON THIS BOARD', 'error', usedPath);
+    flashPathTiles(usedPath, 'feedback-wrong');
     showToast('That word isn’t on this board — keep searching!');
     return;
   }
   if (foundWords.has(word)) {
+    playWrongSound();
+    showTraceFeedback(word, 'ALREADY FOUND', 'error', usedPath);
+    flashPathTiles(usedPath, 'feedback-wrong');
     showToast('You already found that one!');
     return;
   }
@@ -388,8 +575,15 @@ function submitWord(word, usedPath) {
   const points = scoreWordPath(word, usedPath) * multiplier;
   $('#player-score').textContent = String(Number($('#player-score').textContent) + points);
   renderFoundWords();
-  usedPath.forEach((index) => $(`.tile[data-index="${index}"]`)?.classList.add('celebrate'));
+  playCorrectSound();
+  showTraceFeedback(word, `NICE! +${points} POINT${points === 1 ? '' : 'S'}`, 'success', usedPath);
+  flashPathTiles(usedPath, 'feedback-correct');
   if (mode === 'friends' && currentRoom) recordRoomWord(word, usedPath);
+}
+
+function flashPathTiles(usedPath, className) {
+  usedPath.forEach((index) => $(`.tile[data-index="${index}"]`)?.classList.add(className));
+  setTimeout(() => usedPath.forEach((index) => $(`.tile[data-index="${index}"]`)?.classList.remove(className)), 520);
 }
 
 function setMode(nextMode) {
@@ -411,6 +605,8 @@ function showScreen(name) {
   $('#home-screen').classList.toggle('hidden', name !== 'home');
   $('#game-screen').classList.toggle('hidden', name !== 'game');
   $('#results-screen').classList.toggle('hidden', name !== 'results');
+  if (name === 'game') startBackgroundMusic();
+  else stopBackgroundMusic();
 }
 
 function startSoloRound() {
@@ -418,7 +614,45 @@ function startSoloRound() {
     showToast('The dictionary is still loading. Try again in a moment.');
     return;
   }
+  if (profile.coins < 1) {
+    showToast('You need 1 coin to enter a round. Finish a round to earn more.');
+    return;
+  }
+  openPowerupPicker();
+}
+
+function openPowerupPicker() {
+  selectedFreeBooster = 'spin';
+  $$('.powerup-choice').forEach((button) => {
+    const selected = button.dataset.powerup === selectedFreeBooster;
+    button.classList.toggle('selected', selected);
+    button.setAttribute('aria-pressed', String(selected));
+  });
+  $('#powerup-balance').textContent = `Your coins: ${profile.coins} ✦ · round entry: 1 ✦`;
+  $('#confirm-round-start').disabled = profile.coins < 1;
+  $('#powerup-dialog-note').textContent = mode === 'friends'
+    ? 'Each player spends 1 coin to enter. The room shares the host’s free power-up; extra boosts cost 1 coin each.'
+    : 'This round costs 1 coin. Choose one free boost; extra power-ups cost 1 coin each.';
+  $('#powerup-dialog').showModal();
+}
+
+function confirmRoundStart() {
+  if (mode === 'friends') {
+    if (currentRoom?.status !== 'waiting') {
+      showToast('Create or join a waiting room before starting.');
+      return;
+    }
+    $('#powerup-dialog').close();
+    startRoomRound(selectedFreeBooster);
+    return;
+  }
+  if (!spendCoin('enter a round')) return;
+  profile.entryPending = true;
+  saveProfile();
+  $('#powerup-dialog').close();
   disconnectRoom();
+  freeBoosterName = selectedFreeBooster;
+  freeBoosterAvailable = true;
   const generated = randomBoard();
   board = generated.board;
   possibleWords = generated.words;
@@ -433,7 +667,12 @@ function beginRound({ shared, startAt, duration, roomBoard, roomBonuses } = {}) 
   foundWords = new Set();
   roomWords = [];
   usedBoosters = new Set();
+  if (shared) freeBoosterName = currentRoom?.freeBooster || null;
+  freeBoosterAvailable = Boolean(freeBoosterName);
   blazeUntil = 0;
+  roundPaused = false;
+  pausedAt = 0;
+  $('#pause-overlay').classList.add('hidden');
   remainingSeconds = duration || ROUND_SECONDS;
   roundDuration = duration || ROUND_SECONDS;
   gameStartAt = startAt || Date.now();
@@ -445,20 +684,32 @@ function beginRound({ shared, startAt, duration, roomBoard, roomBonuses } = {}) 
   $('#game-mode-label').textContent = shared ? 'FRIENDS ROUND' : 'SOLO ROUND';
   $('#room-banner').classList.toggle('hidden', !shared);
   $('#room-banner').textContent = shared && currentRoom ? `Room ${currentRoom.code} · share this code with your friends` : '';
+  $('#pause-button').disabled = shared;
+  $('#pause-button').setAttribute('aria-label', shared ? 'Pause unavailable during shared rounds' : 'Pause round');
+  $('#pause-button').title = shared ? 'Shared rounds use one timer for everyone.' : 'Pause this round';
   $('#friend-list-card').classList.toggle('hidden', !shared);
   $('#hint-card').classList.add('hidden');
   $('#found-words').replaceChildren();
+  $('#trace-preview').classList.remove('success', 'error');
+  $('#trace-status').textContent = 'DRAG TO SPELL';
+  $('#trace-letters').replaceChildren();
+  const emptyTrace = document.createElement('span');
+  emptyTrace.className = 'trace-empty';
+  emptyTrace.textContent = 'Your letters will appear here';
+  $('#trace-letters').append(emptyTrace);
+  $('#current-word').textContent = '—';
   renderBoard();
   renderFoundWords();
   updateTimerDisplay();
   $$('.booster').forEach((button) => { button.disabled = false; button.classList.remove('used'); });
+  updateBoosterTags();
   showScreen('game');
   clearInterval(timerId);
   timerId = setInterval(tick, 250);
 }
 
 function tick() {
-  if (!roundActive) return;
+  if (!roundActive || roundPaused) return;
   if (mode === 'friends' && currentRoom?.startAt) {
     remainingSeconds = Math.max(0, currentRoom.duration - Math.floor((Date.now() - currentRoom.startAt) / 1000));
   } else {
@@ -482,9 +733,45 @@ function updateTimerDisplay() {
   $('.timer-wrap').classList.toggle('urgent', remainingSeconds <= 15);
 }
 
+function pauseRound() {
+  if (!roundActive || roundPaused) return;
+  if (mode === 'friends') {
+    showToast('Shared rounds cannot be paused.');
+    return;
+  }
+  selecting = false;
+  path = [];
+  $$('.tile').forEach((tile) => {
+    tile.classList.remove('selected');
+    delete tile.dataset.step;
+  });
+  $('#trace-path').classList.remove('active');
+  $('#trace-line').setAttribute('points', '');
+  roundPaused = true;
+  pausedAt = Date.now();
+  clearInterval(timerId);
+  timerId = null;
+  $('#pause-overlay').classList.remove('hidden');
+  $('#resume-button').focus();
+  stopBackgroundMusic();
+}
+
+function resumeRound() {
+  if (!roundActive || !roundPaused) return;
+  gameStartAt += Date.now() - pausedAt;
+  pausedAt = 0;
+  roundPaused = false;
+  $('#pause-overlay').classList.add('hidden');
+  updateTimerDisplay();
+  timerId = setInterval(tick, 250);
+  startBackgroundMusic();
+}
+
 function finishRound() {
   if (!roundActive) return;
   roundActive = false;
+  roundPaused = false;
+  $('#pause-overlay').classList.add('hidden');
   clearInterval(timerId);
   timerId = null;
   if (mode === 'friends' && currentRoom) {
@@ -498,19 +785,18 @@ function finishRound() {
   const ai = chooseAiWords(playerScore);
   const aiScore = ai.reduce((total, word) => total + scoreWord(word), 0);
   $('#opponent-score').textContent = String(aiScore);
-  const coinsEarned = Math.min(15, Math.floor(playerScore / 4));
-  const newCoins = Math.min(MAX_COINS, profile.coins + coinsEarned);
-  const actualCoins = newCoins - profile.coins;
+  const coinsEarned = awardRoundCoins(playerScore);
   const won = playerScore >= aiScore;
-  profile.xp += Math.max(10, playerScore + (won ? 20 : 0));
+  const xpEarned = Math.max(10, playerScore + (won ? 20 : 0));
+  const leveledUp = awardExperience(xpEarned);
   recordPlayerScore(playerScore);
   if (won) profile.wins += 1;
   else profile.losses += 1;
   updateStreak();
-  profile.coins = newCoins;
   profile.lastResult = won ? 'win' : 'loss';
+  profile.entryPending = false;
   saveProfile();
-  showResults({ playerScore, aiScore, aiWords: ai, coinsEarned: actualCoins, won });
+  showResults({ playerScore, aiScore, aiWords: ai, coinsEarned, xpEarned, leveledUp, won });
 }
 
 function chooseAiWords(playerScore) {
@@ -543,6 +829,19 @@ function recordPlayerScore(score) {
   profile.roundsPlayed = completed + 1;
 }
 
+function awardRoundCoins(score) {
+  const reward = Math.max(1, Math.min(MAX_COINS, Math.floor(score / 4)));
+  const earned = Math.min(reward, MAX_COINS - profile.coins);
+  profile.coins += earned;
+  return earned;
+}
+
+function awardExperience(amount) {
+  const previousLevel = level();
+  profile.xp += amount;
+  return level() > previousLevel;
+}
+
 function updateStreak() {
   const today = new Date().toISOString().slice(0, 10);
   if (profile.lastPlayed !== today) {
@@ -552,7 +851,7 @@ function updateStreak() {
   }
 }
 
-function showResults({ playerScore, aiScore, aiWords, coinsEarned, won }) {
+function showResults({ playerScore, aiScore, aiWords, coinsEarned, xpEarned, leveledUp, won }) {
   $('#result-title').textContent = won ? 'Lovely word work.' : 'The board had more to say.';
   $('#result-subtitle').textContent = won
     ? 'You out-worded your brainy rival. Your next one is already a little sharper.'
@@ -560,6 +859,7 @@ function showResults({ playerScore, aiScore, aiWords, coinsEarned, won }) {
   $('#final-score').textContent = String(playerScore);
   $('#result-word-count').textContent = `${foundWords.size} ${foundWords.size === 1 ? 'word' : 'words'} found`;
   $('#result-coins').textContent = `+${coinsEarned} ✦`;
+  renderResultExperience(xpEarned, leveledUp);
   $('#result-opponent').textContent = `Brain: ${aiScore} points · ${aiWords.length} words`;
   const list = $('#all-words-list');
   list.replaceChildren();
@@ -579,24 +879,34 @@ function showResults({ playerScore, aiScore, aiWords, coinsEarned, won }) {
 
 function showFriendResults() {
   const playerScore = Number($('#player-score').textContent);
-  const coinsEarned = Math.min(15, Math.floor(playerScore / 4));
-  const newCoins = Math.min(MAX_COINS, profile.coins + coinsEarned);
-  const actualCoins = newCoins - profile.coins;
-  profile.xp += Math.max(10, playerScore);
+  const coinsEarned = awardRoundCoins(playerScore);
+  const xpEarned = Math.max(10, playerScore);
+  const leveledUp = awardExperience(xpEarned);
   recordPlayerScore(playerScore);
-  profile.coins = newCoins;
   updateStreak();
+  profile.entryPending = false;
   saveProfile();
   $('#result-title').textContent = 'What a lovely round.';
   $('#result-subtitle').textContent = 'Here’s what everyone found on the board.';
   $('#final-score').textContent = String(playerScore);
   $('#result-word-count').textContent = `${foundWords.size} ${foundWords.size === 1 ? 'word' : 'words'} found`;
-  $('#result-coins').textContent = `+${actualCoins} ✦`;
+  $('#result-coins').textContent = `+${coinsEarned} ✦`;
+  renderResultExperience(xpEarned, leveledUp);
   $('#result-opponent').textContent = roomWords.length
     ? roomWords.map((entry) => `${entry.name}: ${entry.score} pts`).join(' · ')
     : 'Friend scores will appear when everyone finishes.';
   renderAllWords();
   showScreen('results');
+}
+
+function renderResultExperience(xpEarned, leveledUp) {
+  const xpInLevel = profile.xp % XP_PER_LEVEL;
+  const xpProgress = (xpInLevel / XP_PER_LEVEL) * 100;
+  $('#result-xp-gain').textContent = `+${xpEarned} XP`;
+  $('#result-level-progress').textContent = `Level ${level()} · ${xpInLevel}/${XP_PER_LEVEL} XP`;
+  $('#result-xp-fill').style.width = `${xpProgress}%`;
+  $('.result-xp-track').setAttribute('aria-valuenow', String(xpInLevel));
+  $('#result-level-up').classList.toggle('hidden', !leveledUp);
 }
 
 function renderAllWords() {
@@ -619,9 +929,9 @@ function showToast(message) {
   toastId = setTimeout(() => toast.classList.remove('visible'), 2300);
 }
 
-function spendCoin() {
+function spendCoin(reason = 'use this power-up') {
   if (profile.coins < 1) {
-    showToast('You’re out of coins — finish a round to earn more.');
+    showToast(`You need 1 coin to ${reason}. Finish a round to earn more.`);
     return false;
   }
   profile.coins -= 1;
@@ -629,8 +939,22 @@ function spendCoin() {
   return true;
 }
 
+function updateBoosterTags() {
+  $$('.booster').forEach((button) => {
+    const name = button.dataset.booster;
+    const tag = button.querySelector('.booster-tag');
+    const used = usedBoosters.has(name);
+    const free = name === freeBoosterName && freeBoosterAvailable;
+    tag.textContent = used ? 'USED' : free ? 'FREE' : '1 ✦';
+    tag.classList.toggle('free', free && !used);
+    tag.classList.toggle('used-tag', used);
+    button.disabled = !roundActive || used;
+    button.classList.toggle('used', used);
+  });
+}
+
 function activateBooster(name) {
-  if (!roundActive) return;
+  if (!roundActive || roundPaused) return;
   if (usedBoosters.has(name)) {
     showToast('You’ve already used this power-up this round.');
     return;
@@ -640,11 +964,12 @@ function activateBooster(name) {
     showToast('You already have the full 3 minutes.');
     return;
   }
-  if (!spendCoin()) return;
+  const isFree = name === freeBoosterName && freeBoosterAvailable;
+  if (!isFree && !spendCoin('use an extra power-up')) return;
+  if (isFree) freeBoosterAvailable = false;
   usedBoosters.add(name);
-  const button = $(`.booster[data-booster="${name}"]`);
-  button.disabled = true;
-  button.classList.add('used');
+  updateBoosterTags();
+  playTone(740, 0.18, 0.04, 'triangle');
   if (name === 'spin') {
     board = board.map((_, index) => board[(3 - (index % 4)) * 4 + Math.floor(index / 4)]);
     tileBonuses = tileBonuses.map((_, index) => tileBonuses[(3 - (index % 4)) * 4 + Math.floor(index / 4)]);
@@ -704,7 +1029,14 @@ function showHome() {
     showToast('The shared round is still going. Finish it before leaving.');
     return;
   }
+  if (roundActive && mode === 'solo' && profile.entryPending) {
+    profile.coins = Math.min(MAX_COINS, profile.coins + 1);
+    profile.entryPending = false;
+    saveProfile();
+  }
   roundActive = false;
+  roundPaused = false;
+  $('#pause-overlay').classList.add('hidden');
   clearInterval(timerId);
   setMode('solo');
   showScreen('home');
@@ -824,6 +1156,7 @@ async function joinRoom() {
 
 function listenRoom(code) {
   disconnectRoom();
+  roomEntryCharged = false;
   currentRoom = { code };
   const ref = firebase.doc(db, 'rooms', code);
   roomUnsubscribe = firebase.onSnapshot(ref, (snapshot) => {
@@ -834,6 +1167,15 @@ function listenRoom(code) {
     currentRoom = { ...snapshot.data(), code };
     renderFriendList();
     if (currentRoom.status === 'playing' && !roomStartHandled) {
+      if (!roomEntryCharged) {
+        if (!spendCoin('enter the shared round')) {
+          roomStartHandled = true;
+          return;
+        }
+        profile.entryPending = true;
+        saveProfile();
+        roomEntryCharged = true;
+      }
       board = currentRoom.board;
       tileBonuses = currentRoom.bonuses || Array(16).fill(null);
       possibleWords = findWords(board);
@@ -911,11 +1253,13 @@ async function recordRoomWord(word, usedPath) {
 }
 
 async function updateRoom(fields) {
-  if (!db || !currentRoom) return;
+  if (!db || !currentRoom) return false;
   try {
     await firebase.updateDoc(firebase.doc(db, 'rooms', currentRoom.code), fields);
+    return true;
   } catch (error) {
     reportOnlineError(error);
+    return false;
   }
 }
 
@@ -924,15 +1268,30 @@ async function updateDocSafe(status) {
   await updateRoom({ status });
 }
 
-async function startRoomRound() {
+async function startRoomRound(freePowerup = selectedFreeBooster) {
   if (!currentRoom || currentRoom.hostUid !== auth?.currentUser?.uid) {
     showToast('Only the room host can start the round.');
     return;
   }
-  try {
-    await updateRoom({ status: 'playing', startAt: Date.now(), duration: ROUND_SECONDS });
-  } catch (error) {
-    reportOnlineError(error);
+  if (!spendCoin('enter this shared round')) return;
+  roomEntryCharged = true;
+  profile.entryPending = true;
+  saveProfile();
+  freeBoosterName = freePowerup;
+  freeBoosterAvailable = true;
+  const started = await updateRoom({
+    status: 'playing',
+    startAt: Date.now(),
+    duration: ROUND_SECONDS,
+    freeBooster: freePowerup
+  });
+  if (!started) {
+    roomEntryCharged = false;
+    profile.coins = Math.min(MAX_COINS, profile.coins + 1);
+    profile.entryPending = false;
+    saveProfile();
+    freeBoosterName = null;
+    freeBoosterAvailable = false;
   }
 }
 
@@ -957,17 +1316,31 @@ function reportOnlineError(error) {
 $$('.mode-option').forEach((button) => button.addEventListener('click', () => setMode(button.dataset.mode)));
 $('#start-button').addEventListener('click', () => {
   if (mode === 'friends') {
-    if (currentRoom?.status === 'waiting') startRoomRound();
+    if (currentRoom?.status === 'waiting') openPowerupPicker();
     else showToast('Create or join a room first.');
   } else {
     startSoloRound();
   }
 });
+$$('.powerup-choice').forEach((button) => button.addEventListener('click', () => {
+  selectedFreeBooster = button.dataset.powerup;
+  $$('.powerup-choice').forEach((choice) => {
+    const selected = choice === button;
+    choice.classList.toggle('selected', selected);
+    choice.setAttribute('aria-pressed', String(selected));
+  });
+}));
+$('#confirm-round-start').addEventListener('click', confirmRoundStart);
+$('#cancel-powerup').addEventListener('click', () => $('#powerup-dialog').close());
+$('#close-powerup-dialog').addEventListener('click', () => $('#powerup-dialog').close());
 $('#create-room-button').addEventListener('click', createRoom);
 $('#join-room-button').addEventListener('click', joinRoom);
 $$('.booster').forEach((button) => button.addEventListener('click', () => activateBooster(button.dataset.booster)));
 $('#leave-game-button').addEventListener('click', showHome);
 $('#end-round-button').addEventListener('click', finishRound);
+$('#pause-button').addEventListener('click', pauseRound);
+$('#resume-button').addEventListener('click', resumeRound);
+$('#sound-toggle').addEventListener('click', toggleSound);
 $('#play-again-button').addEventListener('click', () => {
   if (mode === 'friends' && currentRoom) {
     showToast('Head back home to create or join another room.');

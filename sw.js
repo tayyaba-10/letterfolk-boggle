@@ -1,4 +1,4 @@
-const CACHE_NAME = 'letterfolk-v6';
+const CACHE_NAME = 'letterfolk-v9';
 const APP_FILES = ['./', './index.html', './styles.css', './app.js', './firebase-config.js', './manifest.json', './icon.svg', './words.txt'];
 
 self.addEventListener('install', (event) => {

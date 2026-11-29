@@ -24,6 +24,10 @@
             <span class="coin-icon" aria-hidden="true">✦</span>
             <span id="coin-count">15</span>
           </div>
+          <button id="sound-toggle" class="sound-toggle" type="button" aria-pressed="true" aria-label="Turn music and sounds off">
+            <span class="sound-icon" aria-hidden="true">♪</span>
+            <span id="sound-label">Sound on</span>
+          </button>
           <button id="profile-button" class="profile-button" aria-label="Player profile">
             <span id="profile-initials">P</span>
           </button>
@@ -62,7 +66,7 @@
               <div id="solo-options" class="solo-options">
                 <div class="level-summary">
                   <span class="level-badge" id="level-badge">01</span>
-                  <span><strong id="level-title">Curious beginner</strong><small id="level-progress">Level 1 · warming up</small></span>
+                  <span class="level-copy"><strong id="level-title">Curious beginner</strong><small id="level-progress">Level 1 · 0/120 XP</small><span class="xp-track" role="progressbar" aria-label="Experience to next level" aria-valuemin="0" aria-valuemax="120" aria-valuenow="0"><span id="level-xp-fill"></span></span></span>
                   <span class="level-stars" aria-hidden="true">✳ ✳ ✳</span>
                 </div>
               </div>
@@ -81,7 +85,8 @@
               <button id="start-button" class="button button-primary">
                 <span>Start a round</span><span aria-hidden="true">↗</span>
               </button>
-              <p class="setup-footnote"><span aria-hidden="true">◷</span> 2 minutes · 4 × 4 letter grid · no downloads needed</p>
+              <p class="setup-footnote"><span aria-hidden="true">◷</span> 2 minutes · 4 × 4 grid · 1 coin to play</p>
+              <p class="setup-footnote">Score words to earn coins and XP. Keep up to 15 coins.</p>
               <p id="dictionary-status" class="setup-footnote dictionary-status" role="status">Loading the expanded offline dictionary…</p>
             </section>
 
@@ -109,7 +114,10 @@
           <div class="game-header">
             <button id="leave-game-button" class="back-button"><span aria-hidden="true">←</span> <span>Back</span></button>
             <div class="game-context"><span class="live-dot"></span><span id="game-mode-label">SOLO ROUND</span></div>
-            <span id="game-level-label" class="game-level-label">LEVEL 01</span>
+            <div class="game-header-actions">
+              <span id="game-level-label" class="game-level-label">LEVEL 01</span>
+              <button id="pause-button" class="pause-button" type="button" aria-label="Pause round">Ⅱ Pause</button>
+            </div>
           </div>
           <div id="room-banner" class="room-banner hidden"></div>
           <div class="play-layout">
@@ -126,12 +134,19 @@
                 <div class="current-word-wrap"><span class="score-label">YOUR WORD</span><strong id="current-word" aria-live="polite">—</strong></div>
                 <div id="opponent-score-wrap"><span class="score-label" id="opponent-label">BRAIN</span><strong id="opponent-score">0</strong></div>
               </div>
-              <div id="board" class="board" role="grid" aria-label="Letter grid"></div>
+              <div id="trace-preview" class="trace-preview" aria-live="polite">
+                <div class="trace-preview-heading"><span>YOUR LETTER PATH</span><span id="trace-status">DRAG TO SPELL</span></div>
+                <div id="trace-letters" class="trace-letters"><span class="trace-empty">Your letters will appear here</span></div>
+              </div>
+              <div class="board-wrap">
+                <svg id="trace-path" class="trace-path" aria-hidden="true"><polyline id="trace-line"></polyline></svg>
+                <div id="board" class="board" role="grid" aria-label="Letter grid"></div>
+              </div>
               <p class="board-hint">
                 <span class="drag-help">✳ Drag through connected neighbors; no tile twice</span>
                 <span class="bonus-legend"><b class="legend-double">2×</b> double · <b class="legend-triple">3×</b> triple · <b class="legend-star">✦</b> +3 points</span>
               </p>
-              <div class="booster-heading"><span>POWER-UPS</span><span>one use each · 1 coin</span></div>
+              <div class="booster-heading"><span>POWER-UPS</span><span id="booster-cost-note">One free pick · extras cost 1 ✦</span></div>
               <div class="boosters" id="boosters">
                 <button class="booster" data-booster="spin"><span class="booster-symbol spin-symbol">↻</span><span class="booster-name">Spin</span><span class="booster-desc">Mix it up</span><span class="booster-tag">1 ✦</span></button>
                 <button class="booster" data-booster="freezer"><span class="booster-symbol freezer-symbol">❄</span><span class="booster-name">Freezer</span><span class="booster-desc">+1 minute</span><span class="booster-tag">1 ✦</span></button>
@@ -160,7 +175,18 @@
             <p id="result-subtitle" class="welcome-subtitle"></p>
           </div>
           <div class="results-grid">
-            <section class="result-score-card"><span class="result-score-icon" aria-hidden="true">✳</span><p class="eyebrow muted">YOUR FINAL SCORE</p><strong id="final-score">0</strong><div class="result-meta"><span id="result-word-count">0 words found</span><span id="result-coins">+0 ✦</span></div><div id="result-opponent" class="result-opponent"></div></section>
+            <section class="result-score-card">
+              <span class="result-score-icon" aria-hidden="true">✳</span>
+              <p class="eyebrow muted">YOUR FINAL SCORE</p>
+              <strong id="final-score">0</strong>
+              <div class="result-meta"><span id="result-word-count">0 words found</span><span id="result-coins">+0 ✦</span></div>
+              <div class="result-xp">
+                <div><strong id="result-xp-gain">+0 XP</strong><span id="result-level-progress">Level 1 · 0/120 XP</span></div>
+                <span class="xp-track result-xp-track" role="progressbar" aria-label="Experience to next level" aria-valuemin="0" aria-valuemax="120" aria-valuenow="0"><span id="result-xp-fill"></span></span>
+                <strong id="result-level-up" class="result-level-up hidden">LEVEL UP!</strong>
+              </div>
+              <div id="result-opponent" class="result-opponent"></div>
+            </section>
             <section class="all-words-card">
               <div class="all-words-header"><div><p class="eyebrow muted">THE WHOLE BOARD</p><h2>All the words you could find</h2></div><span id="possible-word-count" class="possible-count">0 words</span></div>
               <p class="all-words-note">Words in the dictionary that can be traced through neighboring tiles.</p>
@@ -173,13 +199,41 @@
     </div>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <div id="pause-overlay" class="pause-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pause-heading">
+      <section class="pause-card">
+        <span class="pause-symbol" aria-hidden="true">Ⅱ</span>
+        <p class="eyebrow">TAKE YOUR TIME</p>
+        <h2 id="pause-heading">Round paused</h2>
+        <p>Your timer is stopped. Resume whenever you’re ready.</p>
+        <button id="resume-button" class="button button-primary" type="button">Resume round</button>
+      </section>
+    </div>
+    <dialog id="powerup-dialog" class="powerup-dialog">
+      <button id="close-powerup-dialog" class="dialog-close" type="button" aria-label="Close">×</button>
+      <p class="eyebrow muted">BEFORE YOUR ROUND</p>
+      <h2>Choose your free power-up</h2>
+      <p id="powerup-dialog-note" class="powerup-dialog-note">Each round costs 1 coin. Choose one free boost; extra power-ups cost 1 coin each.</p>
+      <div id="powerup-choices" class="powerup-choices" role="group" aria-label="Choose one free power-up">
+        <button class="powerup-choice selected" data-powerup="spin" type="button" aria-pressed="true"><span class="powerup-choice-icon spin-symbol">↻</span><strong>Spin</strong><small>Mix up the grid</small><span class="free-tag">FREE PICK</span></button>
+        <button class="powerup-choice" data-powerup="freezer" type="button" aria-pressed="false"><span class="powerup-choice-icon freezer-symbol">❄</span><strong>Freezer</strong><small>Add one minute</small><span class="free-tag">FREE PICK</span></button>
+        <button class="powerup-choice" data-powerup="inspiration" type="button" aria-pressed="false"><span class="powerup-choice-icon inspiration-symbol">✧</span><strong>Inspiration</strong><small>Reveal big words</small><span class="free-tag">FREE PICK</span></button>
+        <button class="powerup-choice" data-powerup="blaze" type="button" aria-pressed="false"><span class="powerup-choice-icon blaze-symbol">♨</span><strong>Blaze</strong><small>Double points for 15s</small><span class="free-tag">FREE PICK</span></button>
+        <button class="powerup-choice" data-powerup="spiral" type="button" aria-pressed="false"><span class="powerup-choice-icon spiral-symbol">◎</span><strong>Spiral</strong><small>Peek at words for 5s</small><span class="free-tag">FREE PICK</span></button>
+      </div>
+      <p id="powerup-balance" class="powerup-balance">Your coins: 15 ✦</p>
+      <div class="powerup-dialog-actions">
+        <button id="cancel-powerup" class="button button-outline" type="button">Not now</button>
+        <button id="confirm-round-start" class="button button-primary" type="button">Spend 1 ✦ &amp; start</button>
+      </div>
+    </dialog>
     <dialog id="how-to-dialog" class="how-to-dialog">
       <button id="close-how-to" class="dialog-close" aria-label="Close">×</button>
       <p class="eyebrow muted">A FEW SIMPLE THINGS</p><h2>How to play</h2>
       <p>Find as many words as you can before the clock runs out. Trace letters that touch side-to-side or corner-to-corner; each tile can only be used once in a word.</p>
       <p>Words need at least 3 letters. Longer words earn more points. When time is up, see what you missed and compare your score with your clever brainy rival.</p>
       <p>Gold 2× and coral 3× tiles multiply a word’s score when used; the violet star tile adds 3 points. If a word crosses both multiplier tiles, only the highest multiplier applies.</p>
-      <p>Use your coins for five one-time power-ups. Earn up to 15 coins after each round, and keep up to 15 in your pocket.</p>
+      <p>Each round costs 1 coin. Choose one free power-up before play; extra power-ups cost 1 coin each. Earn coins and XP from your performance. Every 120 XP advances your level.</p>
+      <p>Drag across the bright blocks to trace a word. Use the pause button in solo rounds, and turn music and sound effects on or off from the top bar.</p>
       <button id="dialog-ok" class="button button-primary">Got it!</button>
     </dialog>
     <script type="module" src="./app.js"></script>
